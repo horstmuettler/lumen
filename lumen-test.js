@@ -7,7 +7,7 @@
   if (window.__lumenTest) return;
   window.__lumenTest = true;
   var START = 'https://example.com/';
-  var VERSION = 'v1.6';
+  var VERSION = 'v1.6.1';
   var isTop = window.top === window;
   var KEY = { L: 37, U: 38, R: 39, D: 40, OK: 13, BACK: 10009, PLAY: 10252, PLAY2: 415, PAUSE: 19, FF: 417, RW: 412, ZERO: 48 };
   var blocked = 0;
@@ -60,7 +60,7 @@
     if (!document.body) return;
     var el = document.getElementById('lumen-toast');
     if (!el) {
-      el = document.createElement('div'); el.id = 'lumen-toast';
+      el = document.createElement('div'); el.id = 'lumen-toast'; el.setAttribute('data-lumen', '1');
       el.style.cssText = 'position:fixed;left:50%;top:45%;transform:translateX(-50%);z-index:2147483647;background:rgba(0,0,0,.75);' +
         'color:#fff;font:700 48px sans-serif;padding:24px 48px;border-radius:40px;pointer-events:none';
       document.body.appendChild(el);
@@ -563,7 +563,7 @@
   }
   var hoist = null, osd = null, osdTimer = null, osdTick = null;
   function osdBuild() {
-    osd = document.createElement('div');
+    osd = document.createElement('div'); osd.setAttribute('data-lumen', '1');
     osd.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483646;padding:6vw 3.3vw 2.6vw;' +
       'background:linear-gradient(transparent,rgba(0,0,0,.85));color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;pointer-events:none;transition:opacity .3s';
     osd.innerHTML = '<div data-t style="font:700 2.1vw sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>' +
@@ -597,12 +597,20 @@
   function osdHide() { clearTimeout(osdTimer); clearInterval(osdTick); osdTick = null; if (osd) { osd.remove(); osd = null; } }
   function toggleFull(v) {
     if (full) {
-      var f = full; full = null; osdHide();
+      var f = full; full = null; osdHide(); document.documentElement.classList.remove('lumen-full');
       try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
       if (hoist) { try { hoist.parent.insertBefore(f, hoist.next); } catch (e2) {} hoist = null; }
       f.style.cssText = saved; setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e6) {} }, 50); if (ring) ring.style.display = 'block'; if (badgeEl) badgeEl.style.visibility = ''; toast('Vollbild aus'); return;
     }
     v = bestVideo(v); full = v; saved = v.style.cssText;
+    /* alles andere der Seite unsichtbar machen (milchige Ebenen, Play-Overlays, Werbung liegen sonst ueber dem Video) */
+    if (!document.getElementById('lumen-fullcss')) {
+      var fcs = document.createElement('style'); fcs.id = 'lumen-fullcss';
+      fcs.textContent = 'html.lumen-full>body,html.lumen-full>body *,html.lumen-full>*:not(head):not(video):not([data-lumen]),html.lumen-full>*:not(head):not(video):not([data-lumen]) *{visibility:hidden!important}' +
+        'html.lumen-full,html.lumen-full>body{filter:none!important;backdrop-filter:none!important;background:#000!important}';
+      (document.head || document.documentElement).appendChild(fcs);
+    }
+    document.documentElement.classList.add('lumen-full');
     /* Video ueber die ganze Seite legen, dann die ganze Seite ins Vollbild (so bleibt die Zeitleiste sichtbar) */
     hoist = { parent: v.parentNode, next: v.nextSibling };
     document.documentElement.appendChild(v);
