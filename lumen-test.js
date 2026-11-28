@@ -374,7 +374,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.5 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.5.1 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -643,12 +643,33 @@
     for (var i = 0; i < f.length; i++) { var r = f[i].getBoundingClientRect(); if (r.width > 300 && r.height > 160) return f[i]; }
     return null;
   }
+  function httpUrl(u, base) { try { u = new URL(u, base || location.href).href; } catch (e) { return ''; } return /^https?:/.test(u) ? u : ''; }
+  /* Adresse eines Players finden: src, Lazy-Attribute, oder (bei leeren Rahmen derselben Seite) innen nachsehen */
+  function frameTarget(fr, depth) {
+    depth = depth || 0;
+    var u = httpUrl(fr.getAttribute('src') || '');
+    if (!u) for (var i = 0; i < fr.attributes.length; i++) { var at = fr.attributes[i]; if (/src|url/i.test(at.name) && /^(https?:)?\/\//.test(at.value)) { u = httpUrl(at.value); if (u) break; } }
+    var inner = null; try { inner = fr.contentDocument; } catch (e) {}
+    if (inner) { /* lesbarer Rahmen: zuerst darin nach dem eigentlichen Player suchen */
+      var nf = inner.querySelectorAll('iframe');
+      for (var j = 0; j < nf.length && depth < 3; j++) { var t = frameTarget(nf[j], depth + 1); if (t.url || t.video) return t; }
+      var v = inner.querySelector('video');
+      if (v) { var vs = httpUrl(v.currentSrc || v.src || '', inner.baseURI); if (!vs) { var so = v.querySelector('source[src]'); if (so) vs = httpUrl(so.getAttribute('src'), inner.baseURI); } return vs ? { url: vs, video: v } : { url: '', video: v, frame: fr }; }
+      try { var lu = httpUrl(fr.contentWindow.location.href); if (lu && !u && lu.split('#')[0] !== location.href.split('#')[0]) u = lu; } catch (e1) {}
+    }
+    if (u) return { url: u };
+    return { url: '', why: (fr.getAttribute('srcdoc') != null ? 'srcdoc' : (fr.getAttribute('src') || 'ohne Adresse')).slice(0, 40) + (inner ? ', lesbar' : ', gesperrt') };
+  }
   function openFrame(fr) {
-    var src = fr.src || fr.getAttribute('data-src') || fr.getAttribute('data-lazy-src') || '';
-    try { src = new URL(src, location.href).href; } catch (e) { src = ''; }
-    if (!/^https?:/.test(src)) { toast('Dieser Player lässt sich nicht separat öffnen'); return; }
-    toast('Player wird geöffnet …');
-    location.href = src;
+    var t = frameTarget(fr);
+    if (t.url) { toast('Player wird geöffnet …'); location.href = t.url; return; }
+    if (t.video) { /* Video steckt in einem lesbaren Rahmen: dort abspielen und den Rahmen gross machen */
+      var v = t.video; if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); } else v.pause();
+      fr.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:2147483645!important;border:0!important;background:#000!important';
+      try { (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen).call(document.documentElement); } catch (e) {}
+      toast(v.paused ? '❚❚' : '▶'); return;
+    }
+    toast('Player lässt sich nicht separat öffnen (' + (t.why || '?') + ')');
   }
 
   function clickEl(el) {
