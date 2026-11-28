@@ -1,4 +1,4 @@
-# Lumen Test
+# Lumen
 
 Kleines TizenBrew-Modul (Typ `mods`) als Machbarkeitstest auf einem Samsung-TV:
 zeigt „Lumen aktiv“ auf jeder Seite, Pfeiltasten-Fokus, OK = klicken,

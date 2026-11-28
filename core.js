@@ -40,6 +40,7 @@
   var badgeEl;
   function badge() {
     if (!isTop || !document.body) return;
+    if (location.hostname === 'example.com') { if (badgeEl) badgeEl.style.display = 'none'; return; }
     if (badgeEl && !badgeEl.isConnected) { document.documentElement.appendChild(badgeEl); }
     if (!badgeEl) {
       badgeEl = document.createElement('div');
@@ -48,7 +49,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen aktiv ' + (window.__lumenSrc || '') + 'v0.11 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.0 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -65,53 +66,229 @@
 
   function exitApp() {
     var ok = false;
+    if (privateOn()) { try { tizen.websetting.removeAllCookies(function () {}, function () {}); } catch (e0) {} }
     try { tizen.application.getCurrentApplication().exit(); ok = true; } catch (e) {}
     if (!ok) { try { window.close(); } catch (e2) {} }
     setTimeout(function () { toast('Beenden geht hier nicht – bitte Home-Taste'); }, 600);
   }
 
-  /* ---------- Startseite (auf example.com) ---------- */
-  function startPage() {
-    document.title = 'Lumen Test';
-    document.body.innerHTML = '';
-    document.body.style.cssText = 'margin:0;height:100vh;overflow:hidden;background:radial-gradient(ellipse at 40% 45%,#123f3a,#0a2026 35%,#05070b 75%);' +
-      'color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5vw';
-    var h = document.createElement('div'); h.style.cssText = 'font:700 5vw sans-serif'; h.textContent = 'Lumen Test';
-    var p = document.createElement('div'); p.style.cssText = 'font:2vw sans-serif;color:#aab4bc;text-align:center;max-width:85vw';
-    p.textContent = 'Adresse eingeben (am einfachsten mit der SmartThings-Tastatur), dann OK. ' +
-      'Auf jeder Seite: Pfeiltasten = Fokus springen, OK = klicken, im Video ◀ ▶ = 30 s spulen, Zurück = zurück, Taste 0 = hierher.';
-    var inp = document.createElement('input'); inp.type = 'url'; inp.placeholder = 'z. B. seite.de';
-    inp.style.cssText = 'box-sizing:border-box;width:80vw;font:3vw sans-serif;padding:1.5vw 2.5vw;border-radius:4vw;border:3px solid rgba(255,255,255,.3);' +
-      'background:rgba(255,255,255,.08);color:#fff;outline:none';
-    var preview = document.createElement('div');
-    preview.style.cssText = 'font:600 2.6vw sans-serif;color:#fff;min-height:3.5vw;max-width:85vw;word-break:break-all;text-align:center';
-    inp.addEventListener('input', function () { preview.textContent = inp.value ? 'Eingabe: ' + inp.value : ''; });
-    var lb = null, last = ''; try { last = localStorage.getItem('lumen-last') || ''; } catch (e) {}
-    function go() {
-      var u = (inp.value || '').trim(); if (!u) return;
-      if (u.indexOf('.') < 0) { toast('Bitte mit Endung, z. B. seite.de'); return; }
-      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-      try { localStorage.setItem('lumen-last', inp.value.trim()); } catch (e) {}
-      location.href = u;
-    }
-    inp.addEventListener('keydown', function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); go(); } });
-    var b = document.createElement('button'); b.textContent = 'Öffnen';
-    b.style.cssText = 'font:600 2.5vw sans-serif;padding:1.2vw 4vw;border-radius:40px;border:0;background:#007ADF;color:#fff';
-    b.addEventListener('click', go);
-    document.body.appendChild(h); document.body.appendChild(p); document.body.appendChild(inp); document.body.appendChild(preview); document.body.appendChild(b);
-    var quit = document.createElement('button'); quit.textContent = 'Beenden';
-    quit.style.cssText = 'position:fixed;left:2vw;top:2vw;font:600 2vw sans-serif;padding:1vw 3vw;border-radius:3vw;border:0;background:#8a2a3a;color:#fff';
-    quit.addEventListener('click', exitApp);
-    document.body.appendChild(quit);
-    if (last && last.indexOf('.') > 0) {
-      lb = document.createElement('button'); lb.textContent = 'Zuletzt: ' + last;
-      lb.style.cssText = 'font:2vw sans-serif;padding:1vw 3vw;border-radius:3vw;border:2px solid rgba(255,255,255,.3);background:transparent;color:#cfd6dc';
-      lb.addEventListener('click', function () { inp.value = last; go(); });
-      document.body.appendChild(lb);
-    }
-    badgeEl = null; badge(); setTimeout(function () { setFocus(last && last.indexOf('.') > 0 ? lb : inp); }, 300);
-    inp.addEventListener('blur', function () { if (cur === inp) setFocus(inp); });
+  /* ---------- Lumen-Startseite (laeuft auf example.com, Daten nur lokal im TV) ---------- */
+  var COLORS = ['#3b2a6e', '#6e2a3f', '#1f4f6e', '#2a5e3f', '#5e4a1f', '#33393f'];
+  function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('lumen-' + k)); localStorage.setItem('lumen-' + k, JSON.stringify(v)); } catch (e) { return null; } }
+  function sess(k, v) { try { if (v === undefined) return sessionStorage.getItem('lumen-' + k); sessionStorage.setItem('lumen-' + k, v); } catch (e) { return null; } }
+  function hashPin(p) { var h = 5381; p = 'lumen:' + p; for (var i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) >>> 0; return String(h); }
+  function h(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function normUrl(u) { u = (u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u; }
+  function host(u) { try { return new URL(normUrl(u)).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+  function privateOn() { var p = sess('private'); return p === null ? true : p === '1'; }
+  var modalOpen = null;
+
+  function startCss() {
+    var css = ':root{--u:calc(100vw/1920)}' +
+      'body.lumen{margin:0;height:100vh;overflow:hidden;color:#fff;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;' +
+      'background:radial-gradient(ellipse at 40% 45%,#123f3a 0%,#0a2026 35%,#05070b 75%)}' +
+      '.l-top{position:absolute;top:calc(var(--u)*28);left:calc(var(--u)*64);right:calc(var(--u)*64);display:flex;align-items:center;gap:calc(var(--u)*24)}' +
+      '.l-pill{background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.14);border-radius:calc(var(--u)*40);padding:calc(var(--u)*16) calc(var(--u)*30);' +
+      'font-size:calc(var(--u)*28);color:#cfd6dc;white-space:nowrap;font-family:inherit}' +
+      'input.l-pill{flex:1;color:#fff;outline:none;min-width:0}input.l-pill::placeholder{color:#9aa6b0}' +
+      '.l-priv{background:#3a2a55;border-color:#7d5cff;color:#fff}.l-quit{background:#8a2a3a;border-color:#8a2a3a;color:#fff}' +
+      '.l-clock{font-size:calc(var(--u)*40);font-weight:700}' +
+      '.l-hero{position:absolute;left:calc(var(--u)*64);top:calc(var(--u)*190)}.l-hero h2,.l-modal h2{font-size:calc(var(--u)*24);letter-spacing:3px;color:#cfd6dc;font-weight:600;margin:0 0 calc(var(--u)*18)}' +
+      '.l-hero h1{font-size:calc(var(--u)*72);margin:0}.l-hero p{font-size:calc(var(--u)*28);color:#aab4bc;margin:calc(var(--u)*12) 0 0}' +
+      '.l-dock{position:absolute;left:calc(var(--u)*96);right:calc(var(--u)*96);top:calc(var(--u)*430);background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.12);' +
+      'border-radius:calc(var(--u)*44);padding:calc(var(--u)*30);display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*30)}' +
+      '.l-tile{height:calc(var(--u)*380);border-radius:calc(var(--u)*28);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*14);' +
+      'font-size:calc(var(--u)*40);font-weight:600;color:#fff;border:0;font-family:inherit;cursor:pointer}' +
+      '.l-tile small{font-size:calc(var(--u)*22);font-weight:400;opacity:.7}' +
+      '.l-ic{width:calc(var(--u)*110);height:calc(var(--u)*110);border-radius:calc(var(--u)*26);background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:calc(var(--u)*56)}' +
+      '.l-empty{background:rgba(255,255,255,.04);border:3px dashed rgba(255,255,255,.3);color:#aab4bc}' +
+      '.l-hint{position:absolute;bottom:calc(var(--u)*40);left:calc(var(--u)*64);right:calc(var(--u)*64);display:flex;gap:calc(var(--u)*40);font-size:calc(var(--u)*24);color:#9aa6b0}' +
+      '.l-k{display:inline-block;background:rgba(255,255,255,.15);border-radius:10px;padding:2px 12px;color:#fff;margin-right:10px;font-weight:600}' +
+      '.l-dim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10}' +
+      '.l-modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:11;background:#14222a;border:2px solid rgba(255,255,255,.15);' +
+      'border-radius:calc(var(--u)*40);padding:calc(var(--u)*50) calc(var(--u)*64);width:calc(var(--u)*1100)}' +
+      '.l-modal .l-title{font-size:calc(var(--u)*52);font-weight:700}' +
+      '.l-modal label{font-size:calc(var(--u)*24);color:#9aa6b0;display:block;margin:calc(var(--u)*26) 0 calc(var(--u)*10)}' +
+      '.l-modal input{box-sizing:border-box;width:100%;font-size:calc(var(--u)*34);padding:calc(var(--u)*18) calc(var(--u)*28);border-radius:calc(var(--u)*24);' +
+      'background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.2);color:#fff;font-family:inherit;outline:none}' +
+      '.l-sw{display:flex;gap:calc(var(--u)*18)}.l-sw button{width:calc(var(--u)*70);height:calc(var(--u)*70);border-radius:calc(var(--u)*18);border:3px solid transparent}' +
+      '.l-sw button.on{border-color:#fff}' +
+      '.l-btns{display:flex;gap:calc(var(--u)*24);margin-top:calc(var(--u)*40);flex-wrap:wrap}.l-btn{font-size:calc(var(--u)*30);font-weight:600;padding:calc(var(--u)*18) calc(var(--u)*44);' +
+      'border-radius:calc(var(--u)*40);background:rgba(255,255,255,.12);color:#fff;border:0;font-family:inherit}.l-blue{background:#007ADF}.l-red{background:#8a2a3a}' +
+      '.l-pin{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*30)}' +
+      '.l-pin .l-title{font-size:calc(var(--u)*56);font-weight:700}.l-dots{display:flex;gap:calc(var(--u)*26)}' +
+      '.l-dots span{width:calc(var(--u)*96);height:calc(var(--u)*116);border-radius:calc(var(--u)*24);background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.18);' +
+      'display:flex;align-items:center;justify-content:center;font-size:calc(var(--u)*56)}' +
+      '.l-pad{display:grid;grid-template-columns:repeat(3,calc(var(--u)*150));gap:calc(var(--u)*22)}' +
+      '.l-pad button{height:calc(var(--u)*110);border-radius:calc(var(--u)*24);background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.15);color:#fff;' +
+      'font-size:calc(var(--u)*48);font-weight:600;font-family:inherit}.l-pad .ok{background:#007ADF}' +
+      '.l-sub{font-size:calc(var(--u)*26);color:#9aa6b0}';
+    var st = h('style'); st.textContent = css; document.head.appendChild(st);
   }
+
+  function resetBody() {
+    document.title = 'Lumen';
+    document.body.innerHTML = ''; document.body.className = 'lumen'; document.body.removeAttribute('style');
+    cur = null; if (ring) ring.style.display = 'none';
+    badgeEl = null;
+  }
+  function focusFirst(el) { setTimeout(function () { if (ring) ring.style.display = 'block'; setFocus(el); }, 120); }
+
+  /* ----- PIN ----- */
+  function pinScreen(mode, done) {
+    /* mode: 'check' | 'new' | 'confirm' */
+    resetBody();
+    var entered = '', first = null;
+    var box = h('div', 'l-pin'); box.appendChild(h('h2', null, 'LUMEN'));
+    var title = h('div', 'l-title'); box.appendChild(title);
+    var dots = h('div', 'l-dots'); for (var i = 0; i < 4; i++) dots.appendChild(h('span'));
+    box.appendChild(dots);
+    var pad = h('div', 'l-pad'), five = null;
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].forEach(function (d) {
+      var b = h('button', d === '✓' ? 'ok' : null, d); if (d === '5') five = b;
+      b.addEventListener('click', function () { press(d); }); pad.appendChild(b);
+    });
+    box.appendChild(pad);
+    var sub = h('div', 'l-sub'); box.appendChild(sub);
+    document.body.appendChild(box);
+    function label() {
+      title.textContent = mode === 'check' ? 'PIN eingeben' : (first === null ? 'Neue PIN festlegen' : 'PIN wiederholen');
+      sub.textContent = mode === 'check' ? 'Pfeiltasten + OK · Zurück = Beenden' : '4 Ziffern · Pfeiltasten + OK';
+      for (var j = 0; j < 4; j++) dots.children[j].textContent = j < entered.length ? '●' : '';
+    }
+    function press(d) {
+      if (d === '⌫') entered = entered.slice(0, -1);
+      else if (d === '✓') submit();
+      else if (entered.length < 4) { entered += d; if (entered.length === 4) setTimeout(submit, 150); }
+      label();
+    }
+    function submit() {
+      if (entered.length !== 4) { toast('Bitte 4 Ziffern'); return; }
+      if (mode === 'check') {
+        if (hashPin(entered) === store('pin')) { sess('unlocked', '1'); done(); }
+        else { entered = ''; label(); toast('Falsche PIN'); }
+        return;
+      }
+      if (first === null) { first = entered; entered = ''; label(); return; }
+      if (first === entered) { store('pin', hashPin(entered)); sess('unlocked', '1'); toast('PIN gespeichert'); done(); }
+      else { first = null; entered = ''; label(); toast('PINs verschieden – nochmal'); }
+    }
+    label(); badge(); focusFirst(five);
+  }
+
+  /* ----- Startseite ----- */
+  function tiles() { var t = store('tiles'); if (!t || t.length !== 4) t = [null, null, null, null]; return t; }
+  function go(u) { u = normUrl(u); if (!u) return; if (u.indexOf('.') < 0) { toast('Bitte mit Endung, z. B. seite.de'); return; } location.href = u; }
+  function startPage() {
+    if (!document.getElementById('lumen-css')) { startCss(); document.head.lastChild.id = 'lumen-css'; }
+    if (store('pin') && sess('unlocked') !== '1') { pinScreen('check', home); return; }
+    if (!store('pin') && !store('pinOff')) { pinScreen('new', home); return; }
+    home();
+  }
+  function home() {
+    resetBody();
+    var top = h('div', 'l-top');
+    var inp = h('input', 'l-pill'); inp.type = 'url'; inp.placeholder = '🔍  Adresse eingeben …';
+    inp.addEventListener('keydown', function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); go(inp.value); } });
+    var priv = h('button', 'l-pill' + (privateOn() ? ' l-priv' : ''), privateOn() ? '● Privat' : '○ Privat aus');
+    priv.addEventListener('click', function () { sess('private', privateOn() ? '0' : '1'); home(); setTimeout(function () { setFocus(document.querySelector('.l-top button')); }, 150); });
+    var set = h('button', 'l-pill', '⚙ Einstellungen'); set.addEventListener('click', settings);
+    var quit = h('button', 'l-pill l-quit', '⏻ Beenden'); quit.addEventListener('click', exitApp);
+    var clock = h('div', 'l-clock');
+    function tick() { var d = new Date(); clock.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+    tick(); setInterval(tick, 20000);
+    [inp, priv, set, quit, clock].forEach(function (x) { top.appendChild(x); });
+    document.body.appendChild(top);
+    var hero = h('div', 'l-hero'); hero.appendChild(h('h2', null, 'LUMEN')); hero.appendChild(h('h1', null, 'Favoriten'));
+    hero.appendChild(h('p', null, privateOn() ? 'Privater Modus aktiv: Lumen merkt sich keine Adressen.' : 'Privater Modus aus.'));
+    document.body.appendChild(hero);
+    var dock = h('div', 'l-dock'), t = tiles(), firstTile = null;
+    t.forEach(function (f, i) {
+      var b = h('button', 'l-tile' + (f ? '' : ' l-empty'));
+      b.setAttribute('data-tile', i);
+      if (f) { b.style.background = f.color || COLORS[i]; }
+      var ic = h('div', 'l-ic', f ? (f.name || host(f.url)).charAt(0).toUpperCase() : '＋');
+      b.appendChild(ic); b.appendChild(document.createTextNode(f ? (f.name || host(f.url)) : 'Kachel belegen'));
+      b.appendChild(h('small', null, f ? host(f.url) : 'OK = Adresse eintragen'));
+      b.addEventListener('click', function () { if (f) { if (!privateOn()) store('last', f.url); go(f.url); } else editTile(i); });
+      dock.appendChild(b); if (!firstTile) firstTile = b;
+    });
+    document.body.appendChild(dock);
+    var hint = h('div', 'l-hint');
+    [['◀ ▶ ▲ ▼', 'wählen'], ['OK', 'öffnen'], ['OK lange', 'Kachel bearbeiten'], ['Zurück', 'Beenden']].forEach(function (x) {
+      var s = h('span'); s.appendChild(h('span', 'l-k', x[0])); s.appendChild(document.createTextNode(x[1])); hint.appendChild(s);
+    });
+    document.body.appendChild(hint);
+    badge(); focusFirst(firstTile);
+  }
+
+  /* ----- Dialoge ----- */
+  function closeModal() { if (!modalOpen) return; modalOpen.dim.remove(); modalOpen.box.remove(); var back = modalOpen.back; modalOpen = null; if (back && back.isConnected) setFocus(back); }
+  function modal(titleTxt, build) {
+    var dim = h('div', 'l-dim'), box = h('div', 'l-modal');
+    box.appendChild(h('h2', null, titleTxt.toUpperCase()));
+    modalOpen = { dim: dim, box: box, back: cur };
+    build(box);
+    document.body.appendChild(dim); document.body.appendChild(box);
+    var f = box.querySelector('input,button'); focusFirst(f);
+  }
+  function editTile(i) {
+    var t = tiles(), f = t[i] || { name: '', url: '', color: COLORS[i] };
+    modal('Kachel bearbeiten', function (box) {
+      box.appendChild(h('div', 'l-title', f.name || ('Favorit ' + (i + 1))));
+      box.appendChild(h('label', null, 'Name'));
+      var n = h('input'); n.value = f.name || ''; n.placeholder = 'z. B. Favorit ' + (i + 1); box.appendChild(n);
+      box.appendChild(h('label', null, 'Adresse'));
+      var u = h('input'); u.type = 'url'; u.value = f.url || ''; u.placeholder = 'z. B. seite.de'; box.appendChild(u);
+      box.appendChild(h('label', null, 'Farbe'));
+      var sw = h('div', 'l-sw'), color = f.color || COLORS[i];
+      COLORS.forEach(function (c) {
+        var b = h('button', c === color ? 'on' : null); b.style.background = c;
+        b.addEventListener('click', function () { color = c; [].forEach.call(sw.children, function (x) { x.className = ''; }); b.className = 'on'; });
+        sw.appendChild(b);
+      });
+      box.appendChild(sw);
+      var btns = h('div', 'l-btns');
+      var save = h('button', 'l-btn l-blue', 'Speichern');
+      save.addEventListener('click', function () {
+        var url = (u.value || '').trim();
+        if (!url || url.indexOf('.') < 0) { toast('Bitte Adresse mit Endung, z. B. seite.de'); return; }
+        t[i] = { name: (n.value || '').trim(), url: url, color: color }; store('tiles', t); closeModal(); home();
+      });
+      var cancel = h('button', 'l-btn', 'Abbrechen'); cancel.addEventListener('click', closeModal);
+      btns.appendChild(save); btns.appendChild(cancel);
+      if (t[i]) { var clr = h('button', 'l-btn l-red', 'Kachel leeren'); clr.addEventListener('click', function () { t[i] = null; store('tiles', t); closeModal(); home(); }); btns.appendChild(clr); }
+      box.appendChild(btns);
+      [n, u].forEach(function (x) { x.addEventListener('keydown', function (e) { if (e.keyCode === 13 || e.keyCode === 65376) { e.preventDefault(); x.blur(); setFocus(x === n ? u : save); } }); });
+    });
+  }
+  function settings() {
+    modal('Einstellungen', function (box) {
+      box.appendChild(h('div', 'l-title', 'Einstellungen'));
+      var btns = h('div', 'l-btns');
+      var cp = h('button', 'l-btn', store('pin') ? 'PIN ändern' : 'PIN festlegen');
+      cp.addEventListener('click', function () { closeModal(); store('pinOff', null); pinScreen('new', home); });
+      btns.appendChild(cp);
+      if (store('pin')) {
+        var off = h('button', 'l-btn', 'PIN ausschalten');
+        off.addEventListener('click', function () { store('pin', null); store('pinOff', true); closeModal(); toast('PIN ausgeschaltet'); });
+        btns.appendChild(off);
+      }
+      var rs = h('button', 'l-btn l-red', 'Alle Kacheln leeren');
+      rs.addEventListener('click', function () { store('tiles', [null, null, null, null]); closeModal(); home(); });
+      btns.appendChild(rs);
+      var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
+      box.appendChild(btns);
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.0 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+    });
+  }
+  /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
+  window.__lumenLongOK = function () {
+    if (location.hostname !== 'example.com' || !cur || modalOpen) return false;
+    var i = cur.getAttribute && cur.getAttribute('data-tile');
+    if (i === null || i === undefined) return false;
+    editTile(+i); return true;
+  };
 
   /* ---------- Fokus-Navigation ---------- */
   function deepAll(sel, root, out) {
@@ -354,7 +531,7 @@
       if (e.repeat || (okDown && Date.now() - okDown < 1500)) return;
       okDown = Date.now(); okLong = false;
       clearTimeout(okTimer);
-      okTimer = setTimeout(function () { okLong = true; if (mouse) mouseOff(); else mouseOn(); }, 700);
+      okTimer = setTimeout(function () { okLong = true; if (!mouse && window.__lumenLongOK && window.__lumenLongOK()) return; if (mouse) mouseOff(); else mouseOn(); }, 700);
       return;
     }
   }, true);
@@ -384,9 +561,10 @@
     var k = e.keyCode;
     if (k === KEY.BACK) {
       if (location.hostname === 'example.com' && isTop) {
-        /* Auf der Startseite: App beenden */
-        e.preventDefault(); exitApp();
-        return;
+        e.preventDefault();
+        if (mouse) { mouseOff(); return; }
+        if (modalOpen) { if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur(); closeModal(); return; }
+        exitApp(); return;
       }
       e.preventDefault(); e.stopPropagation();
       if (e.repeat || (backDown && Date.now() - backDown > 700)) { location.href = START; return; }
