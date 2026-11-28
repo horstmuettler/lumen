@@ -3,7 +3,7 @@
   if (window.__lumenTest) return;
   window.__lumenTest = true;
   var START = 'https://example.com/';
-  var VERSION = 'v1.6.3';
+  var VERSION = 'v1.7';
   var isTop = window.top === window;
   var KEY = { L: 37, U: 38, R: 39, D: 40, OK: 13, BACK: 10009, PLAY: 10252, PLAY2: 415, PAUSE: 19, FF: 417, RW: 412, ZERO: 48 };
   var blocked = 0;
@@ -60,7 +60,7 @@
       el.style.cssText = 'position:fixed;left:50%;top:45%;transform:translateX(-50%);z-index:2147483647;background:rgba(0,0,0,.75);' +
         'color:#fff;font:700 48px sans-serif;padding:24px 48px;border-radius:40px;pointer-events:none;visibility:visible';
     }
-    var host = fsWrap || document.documentElement; if (el.parentNode !== host) host.appendChild(el);
+    var host = fsHost(); if (el.parentNode !== host) host.appendChild(el);
     el.textContent = t; el.style.display = 'block';
     clearTimeout(el._t); el._t = setTimeout(function () { el.style.display = 'none'; }, 1200);
   }
@@ -568,7 +568,7 @@
       '<i data-p style="position:absolute;left:0;top:0;bottom:0;background:#fff;border-radius:.3vw"></i>' +
       '<u data-k style="position:absolute;top:-.55vw;width:1.65vw;height:1.65vw;border-radius:50%;background:#fff;margin-left:-.82vw"></u></div>' +
       '<div style="display:flex;justify-content:space-between;font:1.5vw sans-serif;color:#cfd6dc"><span data-c></span><span data-s></span><span data-r></span></div>';
-    (fsWrap || document.documentElement).appendChild(osd);
+    fsHost().appendChild(osd);
   }
   function osdUpdate() {
     if (!osd || !full) return;
@@ -580,7 +580,7 @@
     osd.querySelector('[data-b]').style.width = (live ? 0 : buf) + '%';
     osd.querySelector('[data-k]').style.left = pct + '%';
     osd.querySelector('[data-c]').textContent = fmt(c);
-    osd.querySelector('[data-s]').textContent = (v.paused ? '❚❚ Pause · OK = weiter' : 'OK = Pause · ◀ ▶ = 30 s') + ' · ▲ Merken · ▼ Vollbild-Art ' + (fsWrap ? '2' : '1');
+    osd.querySelector('[data-s]').textContent = (v.paused ? '❚❚ Pause · OK = weiter' : 'OK = Pause · ◀ ▶ = 30 s') + ' · ▲ Merken · ▼ Vollbild-Art ' + (fsNative ? '3' : fsWrap ? '2' : '1');
     osd.querySelector('[data-r]').textContent = (v.videoHeight ? v.videoHeight + 'p  ·  ' : '') + (live ? 'Live' : fmt(d) + '  ·  noch ' + fmt(d - c));
   }
   function osdShow(ms) {
@@ -593,7 +593,7 @@
   function osdHide() { clearTimeout(osdTimer); clearInterval(osdTick); osdTick = null; if (osd) { osd.remove(); osd = null; } }
   function toggleFull(v) {
     if (full) {
-      var f = full; full = null; osdHide(); document.documentElement.classList.remove('lumen-full');
+      var f = full; full = null; osdHide(); document.documentElement.classList.remove('lumen-full'); fsNative = false; fsNativeOn = false;
       try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
       if (hoist) { try { hoist.parent.insertBefore(f, hoist.next); } catch (e2) {} hoist = null; }
       if (fsWrap) { fsChain.forEach(function (c) { c[0].style.cssText = c[1]; }); fsChain = []; fsWrap.style.cssText = fsWrapCss; fsWrap = null; var tt = document.getElementById('lumen-toast'); if (tt) document.documentElement.appendChild(tt); }
@@ -608,6 +608,7 @@
       (document.head || document.documentElement).appendChild(fcs);
     }
     if (fsMode() === 'frame') { fullFrame(v); return; }
+    if (fsMode() === 'native') { fullNative(v); return; }
     document.documentElement.classList.add('lumen-full');
     /* Video ueber die ganze Seite legen, dann die ganze Seite ins Vollbild (so bleibt die Zeitleiste sichtbar) */
     hoist = { parent: v.parentNode, next: v.nextSibling };
@@ -629,7 +630,44 @@
   }
   
   /* Zweite Vollbild-Art: Video bleibt im Player, der Player-Rahmen geht ins Vollbild (fuer Player, die beim Herausnehmen das Bild verlieren) */
-  var fsWrap = null, fsWrapCss = '', fsChain = [];
+  var fsWrap = null, fsWrapCss = '', fsChain = [], fsNative = false;
+  function fsHost() {
+    if (fsWrap) return fsWrap;
+    var fe = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsNative && fe && fe.tagName !== 'VIDEO' && fe !== document.documentElement) return fe;
+    return document.documentElement;
+  }
+  /* Dritte Art: Vollbild-Knopf der Seite druecken, sonst das Video selbst ueber den Fernseher ins Vollbild (nichts wird umgebaut) */
+  function fullNative(v) {
+    fsNative = true;
+    var scope = playerBox(v), btn = null;
+    for (var up = 0; up < 4 && scope && !btn; up++) {
+      var bs = scope.querySelectorAll('[class*="fullscreen" i],[class*="full-screen" i],[aria-label*="fullscreen" i],[aria-label*="full screen" i],[title*="fullscreen" i],[title*="full screen" i],[aria-label*="Vollbild" i],[title*="Vollbild" i],[data-tooltip*="fullscreen" i]');
+      for (var i = 0; i < bs.length; i++) { if (visible(bs[i]) || bs[i].offsetParent) { btn = bs[i]; break; } }
+      if (!btn && bs.length) btn = bs[0];
+      scope = scope.parentElement;
+    }
+    if (btn) { try { clickEl(btn); } catch (e) {} }
+    setTimeout(function () {
+      if (full !== v) return;
+      if (!(document.fullscreenElement || document.webkitFullscreenElement)) {
+        var req = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen;
+        try { var p = req && req.call(v); if (p && p.catch) p.catch(function () {}); } catch (e2) {}
+      }
+      if (osd) { osd.remove(); osd = null; } osdShow(4000);
+    }, btn ? 700 : 0);
+    if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
+    if (ring) ring.style.display = 'none';
+    if (badgeEl) badgeEl.style.visibility = 'hidden';
+    ['play', 'pause', 'seeked'].forEach(function (ev) { v.addEventListener(ev, function () { if (full === v) osdShow(); }); });
+    clearInterval(osdTick); osdTick = setInterval(osdUpdate, 1000);
+  }
+  var fsNativeOn = false;
+  document.addEventListener('fullscreenchange', function () {
+    var fe = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsNative && fe) { fsNativeOn = true; var t = document.getElementById('lumen-toast'); if (t && fe.tagName !== 'VIDEO') fe.appendChild(t); if (osd) { osd.remove(); osd = null; osdShow(); } return; }
+    if (fsNative && fsNativeOn && full && !fe) { fsNativeOn = false; toggleFull(full); }
+  });
   function fsMode() { try { return localStorage.getItem('lumen-fsmode') || 'hoist'; } catch (e) { return 'hoist'; } }
   function playerBox(v) {
     var r = v.getBoundingClientRect(), box = v.parentElement || v, el = box;
@@ -668,10 +706,10 @@
     osdShow(4000);
   }
   function switchFsMode() {
-    var v = full, m = fsMode() === 'frame' ? 'hoist' : 'frame';
+    var v = full, cm = fsMode(), m = cm === 'hoist' ? 'frame' : cm === 'frame' ? 'native' : 'hoist';
     try { localStorage.setItem('lumen-fsmode', m); } catch (e) {}
     toggleFull(v);
-    setTimeout(function () { toggleFull(v); toast(m === 'frame' ? 'Vollbild-Art 2: im Player' : 'Vollbild-Art 1: über der Seite'); }, 350);
+    setTimeout(function () { toggleFull(v); toast(m === 'frame' ? 'Vollbild-Art 2: im Player' : m === 'native' ? 'Vollbild-Art 3: Seiten-Vollbild' : 'Vollbild-Art 1: über der Seite'); }, m === 'native' ? 500 : 350);
   }
 
   /* Gehoert das gewaehlte Element zu einem Video (Player-Huelle, Play-Knopf, Vorschau im Player)? */
