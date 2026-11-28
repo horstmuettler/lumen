@@ -53,7 +53,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.1 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.2 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -283,7 +283,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.1 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.2 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -484,7 +484,7 @@
       if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
     }
     if (p && p.catch) p.catch(css); else if (!req) css();
-    if (ring) ring.style.display = 'none'; toast('Vollbild · ◀ ▶ = 30 s · Zurück = raus');
+    if (ring) ring.style.display = 'none'; toast('Vollbild · OK = Pause · ◀ ▶ = 30 s · Zurück = raus');
   }
   document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && full && !hoist) { full.style.cssText = saved; full = null; if (ring) ring.style.display = 'block'; } });
   /* Gehoert das gewaehlte Element zu einem Video (Player-Huelle, Play-Knopf, Vorschau im Player)? */
@@ -542,11 +542,12 @@
 
   function shortOK() {
     if (mouse) { mouseClick(); return; }
+    if (full) { playPause(full); return; } /* im Vollbild: OK = Pause/Weiter */
     if (!cur) return;
     {
       var vv = videoFor(cur);
       if (vv && !(cur.tagName === 'A' && cur.href && !vv.contains(cur) && cur.getBoundingClientRect().width < 400)) {
-        if (vv.paused) { playPause(vv); if (!full) toggleFull(vv); } else toggleFull(vv);
+        if (vv.paused) playPause(vv); if (!full) toggleFull(vv);
       }
       else if (cur.tagName === 'INPUT' || cur.tagName === 'TEXTAREA') { try { cur.focus(); } catch (e4) {} }
       else if (cur.tagName === 'IFRAME') { toast('Eingebetteter Player – bitte Video daneben wählen'); }
