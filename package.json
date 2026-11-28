@@ -1,7 +1,7 @@
 {
   "name": "lumen",
   "appName": "Lumen Test",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Machbarkeitstest: eigener Code in Webseiten auf Samsung Tizen (TizenBrew-Modul)",
   "packageType": "mods",
   "websiteURL": "https://example.com/",
