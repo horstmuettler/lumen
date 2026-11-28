@@ -1,0 +1,12 @@
+{
+  "name": "lumen",
+  "appName": "Lumen Test",
+  "version": "0.7.0",
+  "description": "Machbarkeitstest: eigener Code in Webseiten auf Samsung Tizen (TizenBrew-Modul)",
+  "packageType": "mods",
+  "websiteURL": "https://example.com/",
+  "main": "lumen-test.js",
+  "evaluateScriptOnDocumentStart": false,
+  "keys": ["MediaPlayPause", "MediaPlay", "MediaPause", "MediaFastForward", "MediaRewind", "0"],
+  "license": "MIT"
+}
