@@ -48,7 +48,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen aktiv ' + (window.__lumenSrc || '') + 'v0.9 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen aktiv ' + (window.__lumenSrc || '') + 'v0.10 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -186,15 +186,18 @@
     ring.style.left = (r.left - 6) + 'px'; ring.style.top = (r.top - 6) + 'px';
     ring.style.width = (r.width + 2) + 'px'; ring.style.height = (r.height + 2) + 'px'; ring.style.display = 'block';
   }
-  function move(dir) {
-    var c = candidates(); if (!c.length) { scrollBy(0, dir === KEY.D ? 400 : dir === KEY.U ? -400 : 0); return; }
-    var ovNow = overlayRoot();
-    if (!cur || !cur.isConnected || !visible(cur) || (ovNow && !ovNow.contains(cur) && !(ovNow.shadowRoot && ovNow.shadowRoot.contains(cur)))) {
-      var best0 = null, d0 = 1e9;
-      for (var k = 0; k < c.length; k++) { var dd = Math.abs(c[k].r.top) + c[k].r.left / 4; if (c[k].r.top >= 0 && dd < d0) { d0 = dd; best0 = c[k].el; } }
-      if (best0) setFocus(best0); return;
-    }
-    var a = cur.getBoundingClientRect(), best = null, bd = 1e12;
+  /* Video-Vorschaubilder erkennen (Nur-Videos-Modus) */
+  function isTile(el, r) {
+    if (el.tagName === 'VIDEO') return true;
+    if (r.width < 110 || r.height < 60 || r.width > innerWidth * 0.7) return false;
+    if (el.querySelector && el.querySelector('img,picture,video,canvas')) return true;
+    var cls = (el.className && el.className.baseVal === undefined ? el.className : '') + ' ' + (el.id || '');
+    if (/thumb|video|preview|poster|clip|card|item/i.test(cls)) return true;
+    try { if (getComputedStyle(el).backgroundImage.indexOf('url(') >= 0) return true; } catch (e) {}
+    return false;
+  }
+  function pick(c, dir, a) {
+    var best = null, bd = 1e12;
     for (var i = 0; i < c.length; i++) {
       var el = c[i].el; if (el === cur || cur.contains(el) || el.contains(cur)) continue;
       var r = c[i].r, main, side;
@@ -209,8 +212,57 @@
       var score = Math.max(0, main) + side * 3;
       if (score < bd) { bd = score; best = el; }
     }
+    return best;
+  }
+  function move(dir) {
+    var c = candidates(); if (!c.length) { scrollBy(0, dir === KEY.D ? 400 : dir === KEY.U ? -400 : 0); return; }
+    var ovNow = overlayRoot();
+    /* Nur-Videos: zuerst nur Vorschaubilder, sonst alle Links (z. B. Menue oben, Knoepfe) */
+    var tiles = [];
+    if (!ovNow) for (var t = 0; t < c.length; t++) if (isTile(c[t].el, c[t].r)) tiles.push(c[t]);
+    var useTiles = tiles.length >= 3;
+    if (!cur || !cur.isConnected || !visible(cur) || (ovNow && !ovNow.contains(cur) && !(ovNow.shadowRoot && ovNow.shadowRoot.contains(cur)))) {
+      var pool = useTiles ? tiles : c, best0 = null, d0 = 1e9;
+      for (var k = 0; k < pool.length; k++) { var dd = Math.abs(pool[k].r.top) + pool[k].r.left / 4; if (pool[k].r.top >= -10 && pool[k].r.top < innerHeight && dd < d0) { d0 = dd; best0 = pool[k].el; } }
+      if (best0) setFocus(best0); else if (pool.length) setFocus(pool[0].el); return;
+    }
+    var a = cur.getBoundingClientRect();
+    var best = useTiles ? pick(tiles, dir, a) : null;
+    if (!best) best = pick(c, dir, a);
     if (best) setFocus(best);
     else if (dir === KEY.D || dir === KEY.U) { scrollBy(0, dir === KEY.D ? 500 : -500); setTimeout(function () { if (cur) setFocus(cur); }, 200); }
+  }
+
+  /* ---------- Mauszeiger (OK lange halten) ---------- */
+  var mouse = null, mx = 0, my = 0, mStep = 12, mLastKey = 0;
+  function mouseOn() {
+    mouse = document.createElement('div');
+    mouse.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;width:0;height:0;border-left:14px solid transparent;' +
+      'border-right:14px solid transparent;border-bottom:34px solid #fff;transform:rotate(-30deg);transform-origin:top left;' +
+      'filter:drop-shadow(0 0 3px #000) drop-shadow(0 0 6px #007ADF)';
+    var r = cur && cur.isConnected ? cur.getBoundingClientRect() : null;
+    mx = r ? r.left + r.width / 2 : innerWidth / 2; my = r ? r.top + r.height / 2 : innerHeight / 2;
+    document.documentElement.appendChild(mouse); placeMouse();
+    if (ring) ring.style.display = 'none';
+    toast('Mauszeiger an · OK = klicken · OK lange = aus');
+  }
+  function mouseOff() { if (mouse) mouse.remove(); mouse = null; if (ring) ring.style.display = 'block'; toast('Mauszeiger aus'); }
+  function placeMouse() { mouse.style.left = mx + 'px'; mouse.style.top = my + 'px'; }
+  function moveMouse(k) {
+    var now = Date.now(); mStep = now - mLastKey < 250 ? Math.min(mStep * 1.25, 60) : 12; mLastKey = now;
+    if (k === KEY.L) mx -= mStep; if (k === KEY.R) mx += mStep; if (k === KEY.U) my -= mStep; if (k === KEY.D) my += mStep;
+    if (my < 20) { scrollBy(0, -mStep * 2); my = 20; } if (my > innerHeight - 20) { scrollBy(0, mStep * 2); my = innerHeight - 20; }
+    mx = Math.max(0, Math.min(innerWidth - 4, mx)); placeMouse();
+  }
+  function mouseClick() {
+    var el = document.elementFromPoint(mx, my);
+    while (el && el.shadowRoot) { var inner = el.shadowRoot.elementFromPoint(mx, my); if (!inner || inner === el) break; el = inner; }
+    if (!el) return;
+    if (el.tagName === 'VIDEO') { playPause(el); return; }
+    if (el.tagName === 'IFRAME') { toast('Fremder Player – Klick hier nicht möglich'); return; }
+    var target = el.closest ? (el.closest('a[href],button,[role="button"],label,input') || el) : el;
+    if (target.tagName === 'INPUT') { try { target.focus(); } catch (e) {} return; }
+    clickEl(target);
   }
 
   /* ---------- Video ---------- */
@@ -251,10 +303,12 @@
   }
 
   /* ---------- Tasten ---------- */
-  var backDown = 0;
+  var backDown = 0, okDown = 0, okLong = false, okTimer = null;
   document.addEventListener('keyup', function (e) { if (e.keyCode === KEY.BACK) backDown = 0; }, true);
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode, v = activeVideo(), t = e.target && e.target.tagName;
+    if (mouse && (k === KEY.L || k === KEY.R || k === KEY.U || k === KEY.D)) { e.preventDefault(); e.stopPropagation(); moveMouse(k); return; }
+    if (mouse && k === KEY.BACK) { e.preventDefault(); e.stopImmediatePropagation(); mouseOff(); return; }
     if (k === KEY.ZERO && t !== 'INPUT') { e.preventDefault(); location.href = START; return; }
     if ((t === 'INPUT' || t === 'TEXTAREA') && (k === KEY.L || k === KEY.R)) return;
     if (v && (full || (cur === v)) && (k === KEY.L || k === KEY.R)) { e.preventDefault(); e.stopPropagation(); seek(v, k === KEY.R ? 30 : -30); return; }
@@ -262,14 +316,36 @@
     if (v && (k === KEY.PLAY || k === KEY.PLAY2 || k === KEY.PAUSE)) { e.preventDefault(); playPause(v); return; }
     if (full && (k === KEY.U || k === KEY.D)) { e.preventDefault(); return; }
     if (k === KEY.L || k === KEY.R || k === KEY.U || k === KEY.D) { e.preventDefault(); e.stopPropagation(); move(k); return; }
-    if (k === KEY.OK && cur && t !== 'INPUT') {
+    if (k === KEY.OK && t !== 'INPUT') {
       e.preventDefault(); e.stopPropagation();
+      if (e.repeat || (okDown && Date.now() - okDown < 1500)) return;
+      okDown = Date.now(); okLong = false;
+      clearTimeout(okTimer);
+      okTimer = setTimeout(function () { okLong = true; if (mouse) mouseOff(); else mouseOn(); }, 700);
+      return;
+    }
+  }, true);
+
+  function shortOK() {
+    if (mouse) { mouseClick(); return; }
+    if (!cur) return;
+    {
       if (cur.tagName === 'VIDEO') { if (cur.paused) { playPause(cur); if (!full) toggleFull(cur); } else toggleFull(cur); }
       else if (cur.tagName === 'INPUT' || cur.tagName === 'TEXTAREA') { try { cur.focus(); } catch (e4) {} }
       else if (cur.tagName === 'IFRAME') { toast('Eingebetteter Player – bitte Video daneben wählen'); }
       else clickEl(cur);
-      return;
     }
+  }
+  document.addEventListener('keyup', function (e) {
+    if (e.keyCode !== KEY.OK || !okDown) return;
+    var t = e.target && e.target.tagName; if (t === 'INPUT') return;
+    e.preventDefault(); e.stopPropagation();
+    clearTimeout(okTimer); okDown = 0;
+    if (!okLong) shortOK();
+    okLong = false;
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
     if (k === KEY.BACK) {
       if (location.hostname === 'example.com' && isTop) {
         /* Auf der Startseite: App beenden */
