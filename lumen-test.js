@@ -7,7 +7,7 @@
   if (window.__lumenTest) return;
   window.__lumenTest = true;
   var START = 'https://example.com/';
-  var VERSION = 'v1.6.2';
+  var VERSION = 'v1.6.3';
   var isTop = window.top === window;
   var KEY = { L: 37, U: 38, R: 39, D: 40, OK: 13, BACK: 10009, PLAY: 10252, PLAY2: 415, PAUSE: 19, FF: 417, RW: 412, ZERO: 48 };
   var blocked = 0;
@@ -600,7 +600,7 @@
       var f = full; full = null; osdHide(); document.documentElement.classList.remove('lumen-full');
       try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
       if (hoist) { try { hoist.parent.insertBefore(f, hoist.next); } catch (e2) {} hoist = null; }
-      if (fsWrap) { fsWrap.style.cssText = fsWrapCss; fsWrap = null; var tt = document.getElementById('lumen-toast'); if (tt) document.documentElement.appendChild(tt); }
+      if (fsWrap) { fsChain.forEach(function (c) { c[0].style.cssText = c[1]; }); fsChain = []; fsWrap.style.cssText = fsWrapCss; fsWrap = null; var tt = document.getElementById('lumen-toast'); if (tt) document.documentElement.appendChild(tt); }
       f.style.cssText = saved; setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e6) {} }, 50); if (ring) ring.style.display = 'block'; if (badgeEl) badgeEl.style.visibility = ''; toast('Vollbild aus'); return;
     }
     v = bestVideo(v); full = v; saved = v.style.cssText;
@@ -633,7 +633,7 @@
   }
   
   /* Zweite Vollbild-Art: Video bleibt im Player, der Player-Rahmen geht ins Vollbild (fuer Player, die beim Herausnehmen das Bild verlieren) */
-  var fsWrap = null, fsWrapCss = '';
+  var fsWrap = null, fsWrapCss = '', fsChain = [];
   function fsMode() { try { return localStorage.getItem('lumen-fsmode') || 'hoist'; } catch (e) { return 'hoist'; } }
   function playerBox(v) {
     var r = v.getBoundingClientRect(), box = v.parentElement || v, el = box;
@@ -647,6 +647,14 @@
   function fullFrame(v) {
     var w = playerBox(v); fsWrap = w; fsWrapCss = w.style.cssText;
     w.style.cssText = fsWrapCss + ';background:#000!important;filter:none!important;';
+    /* alle Huellen zwischen Rahmen und Video auf volle Groesse ziehen (sonst bleibt das Video klein) */
+    fsChain = [];
+    for (var el = v.parentElement; el && el !== w && fsChain.length < 12; el = el.parentElement) {
+      fsChain.push([el, el.style.cssText]);
+      el.style.cssText += ';width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;min-width:0!important;' +
+        'left:0!important;top:0!important;margin:0!important;padding:0!important;transform:none!important;filter:none!important';
+    }
+    w.style.cssText += ';width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;transform:none!important;margin:0!important';
     var vpos = ''; try { vpos = getComputedStyle(v).position; } catch (e0) {}
     v.style.cssText = saved + (vpos === 'absolute' || vpos === 'fixed' ? ';left:0!important;top:0!important;right:auto!important;bottom:auto!important;transform:none!important' : '') + ';width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;' +
       'filter:none!important;-webkit-filter:none!important;opacity:1!important;visibility:visible!important';
