@@ -48,7 +48,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen aktiv ' + (window.__lumenSrc || '') + 'v0.8 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen aktiv ' + (window.__lumenSrc || '') + 'v0.9 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -266,7 +266,7 @@
       e.preventDefault(); e.stopPropagation();
       if (cur.tagName === 'VIDEO') { if (cur.paused) { playPause(cur); if (!full) toggleFull(cur); } else toggleFull(cur); }
       else if (cur.tagName === 'INPUT' || cur.tagName === 'TEXTAREA') { try { cur.focus(); } catch (e4) {} }
-      else if (cur.tagName === 'IFRAME') { try { cur.contentWindow.focus(); toast('Im eingebetteten Bereich · Zurück = raus'); } catch (e2) {} }
+      else if (cur.tagName === 'IFRAME') { toast('Eingebetteter Player – bitte Video daneben wählen'); }
       else clickEl(cur);
       return;
     }
@@ -285,6 +285,16 @@
       if (history.length > 1) history.back(); else location.href = START;
     }
   }, true);
+
+  /* ---------- Fokus nie an fremde eingebettete Player verlieren (dort fehlt unser Code, Tasten gingen verloren) ---------- */
+  function reclaim() {
+    var a = document.activeElement;
+    if (a && a.tagName === 'IFRAME') { try { a.blur(); } catch (e) {} try { window.focus(); } catch (e2) {} if (document.body) { document.body.setAttribute('tabindex', '-1'); try { document.body.focus(); } catch (e3) {} } }
+  }
+  if (isTop) {
+    window.addEventListener('blur', function () { setTimeout(reclaim, 50); });
+    setInterval(reclaim, 1000);
+  }
 
   /* ---------- Start ---------- */
   if (!isTop) { window.addEventListener('focus', function () { setTimeout(function () { if (document.body) move(KEY.D); }, 100); }); return; }
