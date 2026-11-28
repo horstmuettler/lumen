@@ -53,7 +53,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.0 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.1 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -283,7 +283,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.0 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.1 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -589,6 +589,21 @@
     window.addEventListener('blur', function () { setTimeout(reclaim, 50); });
     setInterval(reclaim, 1000);
   }
+
+  /* ---------- Bildschirmschoner nur waehrend ein Video laeuft unterdruecken (OLED: bei Pause darf er kommen) ---------- */
+  var saverOff = false;
+  function setSaver(off) {
+    if (off === saverOff) return; saverOff = off;
+    try { webapis.appcommon.setScreenSaver(off ? webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_OFF : webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON); } catch (e) {}
+    try { if (off) tizen.power.request('SCREEN', 'SCREEN_NORMAL'); else tizen.power.release('SCREEN'); } catch (e2) {}
+  }
+  if (isTop) setInterval(function () {
+    var playing = false, v = document.querySelectorAll('video');
+    for (var i = 0; i < v.length; i++) if (!v[i].paused && !v[i].ended && v[i].readyState > 2) playing = true;
+    if (!playing && full && !full.paused) playing = true;
+    setSaver(playing);
+    if (playing) { try { webapis.appcommon.setScreenSaver(webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_OFF); } catch (e) {} }
+  }, 15000);
 
   /* ---------- Start ---------- */
   if (!isTop) { window.addEventListener('focus', function () { setTimeout(function () { if (document.body) move(KEY.D); }, 100); }); return; }
