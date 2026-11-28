@@ -374,7 +374,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.4 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.5 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -540,7 +540,7 @@
     while (el && el.shadowRoot) { var inner = el.shadowRoot.elementFromPoint(mx, my); if (!inner || inner === el) break; el = inner; }
     if (!el) return;
     var mv = videoFor(el); if (mv && (el.tagName === 'VIDEO' || !el.closest('a[href]'))) { if (mv.paused) { playPause(mv); if (!full) toggleFull(mv); } else toggleFull(mv); return; }
-    if (el.tagName === 'IFRAME') { toast('Fremder Player – Klick hier nicht möglich'); return; }
+    if (el.tagName === 'IFRAME') { openFrame(el); return; }
     var target = el.closest ? (el.closest('a[href],button,[role="button"],label,input') || el) : el;
     if (target.tagName === 'INPUT') { try { target.focus(); } catch (e) {} return; }
     clickEl(target);
@@ -636,6 +636,21 @@
     osdShow();
   }
 
+  /* Eingebetteter Player einer fremden Adresse: dort kommt Lumen nicht hinein, also den Player als eigene Seite oeffnen */
+  function frameIn(el) {
+    if (!el || !el.querySelectorAll) return null;
+    var f = el.querySelectorAll('iframe');
+    for (var i = 0; i < f.length; i++) { var r = f[i].getBoundingClientRect(); if (r.width > 300 && r.height > 160) return f[i]; }
+    return null;
+  }
+  function openFrame(fr) {
+    var src = fr.src || fr.getAttribute('data-src') || fr.getAttribute('data-lazy-src') || '';
+    try { src = new URL(src, location.href).href; } catch (e) { src = ''; }
+    if (!/^https?:/.test(src)) { toast('Dieser Player lässt sich nicht separat öffnen'); return; }
+    toast('Player wird geöffnet …');
+    location.href = src;
+  }
+
   function clickEl(el) {
     var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     var o = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y };
@@ -682,7 +697,8 @@
         if (vv.paused) playPause(vv); if (!full) toggleFull(vv);
       }
       else if (cur.tagName === 'INPUT' || cur.tagName === 'TEXTAREA') { try { cur.focus(); } catch (e4) {} }
-      else if (cur.tagName === 'IFRAME') { toast('Eingebetteter Player – bitte Video daneben wählen'); }
+      else if (cur.tagName === 'IFRAME') { openFrame(cur); }
+      else if (frameIn(cur)) { openFrame(frameIn(cur)); }
       else clickEl(cur);
     }
   }
