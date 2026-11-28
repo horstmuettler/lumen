@@ -3,7 +3,7 @@
   if (window.__lumenTest) return;
   window.__lumenTest = true;
   var START = 'https://example.com/';
-  var VERSION = 'v1.7';
+  var VERSION = 'v1.7.1';
   var isTop = window.top === window;
   var KEY = { L: 37, U: 38, R: 39, D: 40, OK: 13, BACK: 10009, PLAY: 10252, PLAY2: 415, PAUSE: 19, FF: 417, RW: 412, ZERO: 48 };
   var blocked = 0;
@@ -766,7 +766,12 @@
   /* Adresse eines Players finden: src, Lazy-Attribute, oder (bei leeren Rahmen derselben Seite) innen nachsehen */
   function frameTarget(fr, depth) {
     depth = depth || 0;
-    var u = httpUrl(fr.getAttribute('src') || '');
+    var rawSrc = fr.getAttribute('src') || '';
+    var u = /^\s*javascript:/i.test(rawSrc) ? '' : httpUrl(rawSrc);
+    if (!u && /^\s*javascript:/i.test(rawSrc)) { /* z. B. javascript:window.location.replace('https://…') */
+      var jm = /((?:https?:)?\/\/[^'"\s)\\]+)/.exec((function () { try { return decodeURIComponent(rawSrc.replace(/\+/g, '%2B')); } catch (e) { return rawSrc; } })());
+      if (jm) u = httpUrl(jm[1].replace(/&amp;/g, '&'));
+    }
     if (!u) for (var i = 0; i < fr.attributes.length; i++) { var at = fr.attributes[i]; if (/src|url/i.test(at.name) && /^(https?:)?\/\//.test(at.value)) { u = httpUrl(at.value); if (u) break; } }
     var inner = null; try { inner = fr.contentDocument; } catch (e) {}
     if (inner) { /* lesbarer Rahmen: zuerst darin nach dem eigentlichen Player suchen */
