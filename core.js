@@ -370,7 +370,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.5.1 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.6 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -580,7 +580,7 @@
     osd.querySelector('[data-k]').style.left = pct + '%';
     osd.querySelector('[data-c]').textContent = fmt(c);
     osd.querySelector('[data-s]').textContent = (v.paused ? '❚❚ Pause · OK = weiter' : 'OK = Pause · ◀ ▶ = 30 s') + ' · ▲ = Merken';
-    osd.querySelector('[data-r]').textContent = live ? 'Live' : fmt(d) + '  ·  noch ' + fmt(d - c);
+    osd.querySelector('[data-r]').textContent = (v.videoHeight ? v.videoHeight + 'p  ·  ' : '') + (live ? 'Live' : fmt(d) + '  ·  noch ' + fmt(d - c));
   }
   function osdShow(ms) {
     if (!full) return;
@@ -595,14 +595,18 @@
       var f = full; full = null; osdHide();
       try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
       if (hoist) { try { hoist.parent.insertBefore(f, hoist.next); } catch (e2) {} hoist = null; }
-      f.style.cssText = saved; if (ring) ring.style.display = 'block'; if (badgeEl) badgeEl.style.visibility = ''; toast('Vollbild aus'); return;
+      f.style.cssText = saved; setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e6) {} }, 50); if (ring) ring.style.display = 'block'; if (badgeEl) badgeEl.style.visibility = ''; toast('Vollbild aus'); return;
     }
-    full = v; saved = v.style.cssText;
+    v = bestVideo(v); full = v; saved = v.style.cssText;
     /* Video ueber die ganze Seite legen, dann die ganze Seite ins Vollbild (so bleibt die Zeitleiste sichtbar) */
     hoist = { parent: v.parentNode, next: v.nextSibling };
     document.documentElement.appendChild(v);
     v.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
-      'z-index:2147483645!important;background:#000!important;object-fit:contain!important;transform:none!important;max-width:none!important;max-height:none!important';
+      'z-index:2147483645!important;background:#000!important;object-fit:contain!important;transform:none!important;max-width:none!important;max-height:none!important;' +
+      'filter:none!important;-webkit-filter:none!important;opacity:1!important;visibility:visible!important;clip-path:none!important;mix-blend-mode:normal!important';
+    /* dem Player der Seite melden, dass er jetzt bildschirmgross ist (waehlt dann meist bessere Qualitaet) */
+    [50, 600, 2000].forEach(function (ms) { setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e5) {} }, ms); });
+    setTimeout(function () { if (full === v && v.videoHeight && v.videoHeight < 400) toast('Nur ' + v.videoHeight + 'p – evtl. Vorschau-Clip. Zurück und Video öffnen'); }, 3500);
     if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
     var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
     try { var p = req && req.call(de); if (p && p.catch) p.catch(function () {}); } catch (e3) {}
@@ -614,15 +618,39 @@
   }
   
   /* Gehoert das gewaehlte Element zu einem Video (Player-Huelle, Play-Knopf, Vorschau im Player)? */
+  /* Im selben Player das echte Video waehlen, nicht die unscharfe Hintergrund-Kopie oder einen Vorschau-Clip */
+  function vidScore(v) {
+    var sc = 0, st; try { st = getComputedStyle(v); } catch (e) { return 0; }
+    if (/blur/.test(st.filter || '') || /blur/.test(st.webkitFilter || '')) sc -= 100;
+    if (+st.opacity < 0.5) sc -= 40;
+    if (!v.paused) sc += 20;
+    if (!v.muted) sc += 15;
+    if (v.loop) sc -= 15;
+    if (isFinite(v.duration) && v.duration > 90) sc += 25;
+    sc += Math.min(30, (v.videoHeight || 0) / 36);
+    var r = v.getBoundingClientRect(); if (r.width < 20 || r.height < 20) sc -= 20;
+    return sc;
+  }
+  function bestVideo(v) {
+    if (!v) return v;
+    var box = v, list = [];
+    for (var up = 0; up < 6 && box.parentElement; up++) {
+      box = box.parentElement; list = box.querySelectorAll('video');
+      if (list.length > 1) break;
+    }
+    var best = v, bs = vidScore(v);
+    for (var i = 0; i < list.length; i++) { var s2 = vidScore(list[i]); if (s2 > bs) { bs = s2; best = list[i]; } }
+    return best;
+  }
   function videoFor(el) {
     if (!el) return null;
-    if (el.tagName === 'VIDEO') return el;
-    var inside = el.querySelector && el.querySelector('video'); if (inside) return inside;
+    if (el.tagName === 'VIDEO') return bestVideo(el);
+    var inside = el.querySelector && el.querySelector('video'); if (inside) return bestVideo(inside);
     var r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     var vids = document.querySelectorAll('video');
     for (var i = 0; i < vids.length; i++) {
       var q = vids[i].getBoundingClientRect();
-      if (q.width > 200 && cx >= q.left && cx <= q.right && cy >= q.top && cy <= q.bottom) return vids[i];
+      if (q.width > 200 && cx >= q.left && cx <= q.right && cy >= q.top && cy <= q.bottom) return bestVideo(vids[i]);
     }
     return null;
   }
