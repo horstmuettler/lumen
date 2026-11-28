@@ -53,7 +53,7 @@
       document.documentElement.appendChild(badgeEl);
     }
     var v = document.querySelectorAll('video').length;
-    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.2 · Videos: ' + v + ' · Werbung weg: ' + blocked;
+    badgeEl.textContent = 'Lumen ' + (window.__lumenSrc || '') + 'v1.3 · Videos: ' + v + ' · Werbung weg: ' + blocked;
   }
   function toast(t) {
     if (!document.body) return;
@@ -283,7 +283,7 @@
       btns.appendChild(rs);
       var cl = h('button', 'l-btn l-blue', 'Schließen'); cl.addEventListener('click', closeModal); btns.appendChild(cl);
       box.appendChild(btns);
-      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.2 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
+      box.appendChild(h('label', null, 'Lumen ' + (window.__lumenSrc || '') + 'v1.3 · Tasten: OK lange = Mauszeiger, Zurück lange = hierher'));
     });
   }
   /* OK lange auf der Startseite: Kachel bearbeiten statt Mauszeiger */
@@ -459,34 +459,66 @@
   }
   function fmt(s) { s = Math.max(0, Math.floor(s)); var m = Math.floor(s / 60); return m + ':' + ('0' + (s % 60)).slice(-2); }
   function seek(v, d) {
-    try { v.currentTime = Math.max(0, Math.min((v.duration || 1e9) - 1, v.currentTime + d)); toast((d > 0 ? '⏩ +' : '⏪ −') + Math.abs(d) + ' s  ·  ' + fmt(v.currentTime)); }
+    try { v.currentTime = Math.max(0, Math.min((v.duration || 1e9) - 1, v.currentTime + d)); toast((d > 0 ? '⏩ +' : '⏪ −') + Math.abs(d) + ' s'); osdShow(); }
     catch (e) { toast('Spulen geht hier nicht'); }
   }
-  var hoist = null;
+  var hoist = null, osd = null, osdTimer = null, osdTick = null;
+  function osdBuild() {
+    osd = document.createElement('div');
+    osd.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483646;padding:6vw 3.3vw 2.6vw;' +
+      'background:linear-gradient(transparent,rgba(0,0,0,.85));color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;pointer-events:none;transition:opacity .3s';
+    osd.innerHTML = '<div data-t style="font:700 2.1vw sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>' +
+      '<div style="position:relative;height:.55vw;border-radius:.3vw;background:rgba(255,255,255,.25);margin:1.4vw 0 1vw">' +
+      '<i data-b style="position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.45);border-radius:.3vw"></i>' +
+      '<i data-p style="position:absolute;left:0;top:0;bottom:0;background:#fff;border-radius:.3vw"></i>' +
+      '<u data-k style="position:absolute;top:-.55vw;width:1.65vw;height:1.65vw;border-radius:50%;background:#fff;margin-left:-.82vw"></u></div>' +
+      '<div style="display:flex;justify-content:space-between;font:1.5vw sans-serif;color:#cfd6dc"><span data-c></span><span data-s></span><span data-r></span></div>';
+    document.documentElement.appendChild(osd);
+  }
+  function osdUpdate() {
+    if (!osd || !full) return;
+    var v = full, d = v.duration, c = v.currentTime || 0, live = !isFinite(d) || !d;
+    var pct = live ? 100 : Math.min(100, c / d * 100), buf = 0;
+    try { if (v.buffered.length) buf = Math.min(100, v.buffered.end(v.buffered.length - 1) / d * 100); } catch (e) {}
+    osd.querySelector('[data-t]').textContent = (document.title || '').replace(/\s*[-|–].*$/, '') || 'Video';
+    osd.querySelector('[data-p]').style.width = pct + '%';
+    osd.querySelector('[data-b]').style.width = (live ? 0 : buf) + '%';
+    osd.querySelector('[data-k]').style.left = pct + '%';
+    osd.querySelector('[data-c]').textContent = fmt(c);
+    osd.querySelector('[data-s]').textContent = v.paused ? '❚❚ Pause · OK = weiter' : 'OK = Pause · ◀ ▶ = 30 s · Zurück = raus';
+    osd.querySelector('[data-r]').textContent = live ? 'Live' : fmt(d) + '  ·  noch ' + fmt(d - c);
+  }
+  function osdShow(ms) {
+    if (!full) return;
+    if (!osd) osdBuild();
+    osd.style.opacity = '1'; osdUpdate();
+    clearTimeout(osdTimer);
+    if (!full.paused) osdTimer = setTimeout(function () { if (osd && full && !full.paused) osd.style.opacity = '0'; }, ms || 3500);
+  }
+  function osdHide() { clearTimeout(osdTimer); clearInterval(osdTick); osdTick = null; if (osd) { osd.remove(); osd = null; } }
   function toggleFull(v) {
     if (full) {
-      var f = full; full = null;
+      var f = full; full = null; osdHide();
       try { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
       if (hoist) { try { hoist.parent.insertBefore(f, hoist.next); } catch (e2) {} hoist = null; }
-      f.style.cssText = saved; if (ring) ring.style.display = 'block'; toast('Vollbild aus'); return;
+      f.style.cssText = saved; if (ring) ring.style.display = 'block'; if (badgeEl) badgeEl.style.visibility = ''; toast('Vollbild aus'); return;
     }
     full = v; saved = v.style.cssText;
-    var req = v.requestFullscreen || v.webkitRequestFullscreen || v.webkitEnterFullscreen;
-    var p = null;
-    try { p = req ? req.call(v) : null; } catch (e3) { p = null; req = null; }
-    function css() {
-      if (full !== v) return;
-      /* Fallback: Video aus dem Player herausloesen und ueber die ganze Seite legen */
-      hoist = { parent: v.parentNode, next: v.nextSibling };
-      document.documentElement.appendChild(v);
-      v.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
-        'z-index:2147483645!important;background:#000!important;object-fit:contain!important;transform:none!important;max-width:none!important;max-height:none!important';
-      if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
-    }
-    if (p && p.catch) p.catch(css); else if (!req) css();
-    if (ring) ring.style.display = 'none'; toast('Vollbild · OK = Pause · ◀ ▶ = 30 s · Zurück = raus');
+    /* Video ueber die ganze Seite legen, dann die ganze Seite ins Vollbild (so bleibt die Zeitleiste sichtbar) */
+    hoist = { parent: v.parentNode, next: v.nextSibling };
+    document.documentElement.appendChild(v);
+    v.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;' +
+      'z-index:2147483645!important;background:#000!important;object-fit:contain!important;transform:none!important;max-width:none!important;max-height:none!important';
+    if (v.paused) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); }
+    var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+    try { var p = req && req.call(de); if (p && p.catch) p.catch(function () {}); } catch (e3) {}
+    if (ring) ring.style.display = 'none';
+    if (badgeEl) badgeEl.style.visibility = 'hidden';
+    ['play', 'pause', 'seeked'].forEach(function (ev) { v.addEventListener(ev, function () { if (full === v) osdShow(); }); });
+    clearInterval(osdTick); osdTick = setInterval(osdUpdate, 1000);
+    osdShow(4000);
   }
-  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && full && !hoist) { full.style.cssText = saved; full = null; if (ring) ring.style.display = 'block'; } });
+  
   /* Gehoert das gewaehlte Element zu einem Video (Player-Huelle, Play-Knopf, Vorschau im Player)? */
   function videoFor(el) {
     if (!el) return null;
@@ -503,6 +535,7 @@
   function playPause(v) {
     if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function (e) { toast('Abspielen blockiert: ' + e.name); }); toast('▶'); }
     else { v.pause(); toast('❚❚'); }
+    osdShow();
   }
 
   function clickEl(el) {
@@ -528,7 +561,7 @@
     if (v && (full || (cur === v)) && (k === KEY.L || k === KEY.R)) { e.preventDefault(); e.stopPropagation(); seek(v, k === KEY.R ? 30 : -30); return; }
     if (v && (k === KEY.FF || k === KEY.RW)) { e.preventDefault(); seek(v, k === KEY.FF ? 30 : -30); return; }
     if (v && (k === KEY.PLAY || k === KEY.PLAY2 || k === KEY.PAUSE)) { e.preventDefault(); playPause(v); return; }
-    if (full && (k === KEY.U || k === KEY.D)) { e.preventDefault(); return; }
+    if (full && (k === KEY.U || k === KEY.D)) { e.preventDefault(); osdShow(); return; }
     if (k === KEY.L || k === KEY.R || k === KEY.U || k === KEY.D) { e.preventDefault(); e.stopPropagation(); move(k); return; }
     if (k === KEY.OK && t !== 'INPUT') {
       e.preventDefault(); e.stopPropagation();
